@@ -1,47 +1,53 @@
 const test=require('node:test'), assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-function harness(extract=async()=>({bytes:new Uint8Array([65]),name:'Synthetic.md'})) {
-  const nodes={archive:{},status:{},save:{hidden:true,removeAttribute(key){delete this[key];}}},listeners={},revoked=[],blobs=[];
+const root=path.join(__dirname,'..');
+const modes={'extract-only':'Só extrair o .md','replace-names':'Trocar nomes','replace-names-and-dates':'Trocar nomes e tirar datas','remove-dates':'Tirar datas'};
+const encode=text=>new TextEncoder().encode(text);
+function harness(extract=async()=>({bytes:encode('A')})) {
+  const nodes={archive:{},'zip-status':{},'zip-actions':{hidden:true}},listeners={},revoked=[],blobs=[],downloads=[];
+  for(const id of Object.keys(modes))nodes[id]={};
   for(const [name,node]of Object.entries(nodes))node.addEventListener=(type,fn)=>listeners[name+':'+type]=fn;
-  let next=0;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../export-popup.js'),'utf8'),{
-    document:{getElementById:id=>nodes[id]},window:{addEventListener:(type,fn)=>listeners[type]=fn},Blob,TextDecoder,
+  vm.runInNewContext(fs.readFileSync(path.join(root,'export-popup.js'),'utf8'),{
+    document:{getElementById:id=>nodes[id],createElement:tag=>{assert.equal(tag,'a');return {click(){downloads.push({href:this.href,name:this.download});}};}},
+    window:{addEventListener:(type,fn)=>listeners[type]=fn},Blob,TextDecoder,
     MirrorMarkdownPseudonyms:require('../markdown-pseudonyms.js'),
-    URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:synthetic-${++next}`;},revokeObjectURL:url=>revoked.push(url)},
+    URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:synthetic-${blobs.length}`;},revokeObjectURL:url=>revoked.push(url)},
     MirrorZipMarkdown:{MAX_ZIP:64*1024*1024,extractMarkdown:extract}});
   const select=async(name='Synthetic.zip')=>{nodes.archive.files=[{name,size:10,arrayBuffer:async()=>new ArrayBuffer(1)}];await listeners['archive:change']();};
-  return {nodes,listeners,revoked,select,blobs};
+  return {nodes,listeners,revoked,select,blobs,downloads,click:(id='extract-only')=>listeners[id+':click']()};
 }
-test('offers download without claiming save completion, resets input and revokes URL on replacement/close',async()=>{
-  const h=harness();await h.select();assert.equal(h.nodes.save.download,'chat.md');assert.equal(h.nodes.save.hidden,false);
-  assert.equal(h.nodes.archive.value,'');h.listeners['save:click']();assert.match(h.nodes.status.textContent,/solicitado/);
-  await h.select();assert.deepEqual(h.revoked,['blob:synthetic-1']);h.listeners.pagehide();assert.equal(h.nodes.save.hidden,true);
-  assert.deepEqual(h.revoked,['blob:synthetic-1','blob:synthetic-2']);
+test('downloads only after an action, then clears result and revokes URLs on replacement/close',async()=>{
+  const h=harness();h.click();assert.equal(h.downloads.length,0);await h.select();assert.equal(h.nodes['zip-actions'].hidden,false);
+  assert.equal(h.nodes.archive.value,'');assert.equal(h.downloads.length,0);h.click();assert.match(h.nodes['zip-status'].textContent,/solicitado/);
+  await h.select();assert.deepEqual(h.revoked,['blob:synthetic-1']);h.click();h.listeners.pagehide();assert.equal(h.nodes['zip-actions'].hidden,true);
+  assert.deepEqual(h.revoked,['blob:synthetic-1','blob:synthetic-2']);h.click();assert.equal(h.downloads.length,2);
 });
 test('obsolete extraction cannot overwrite a new selection',async()=>{
-  let finish;const h=harness(async(_buffer,name)=> name==='Old.zip'?await new Promise(resolve=>finish=resolve):{bytes:new Uint8Array([66]),name:'New.md'});
+  let finish;const h=harness(async(_buffer,name)=> name==='Old.zip'?await new Promise(resolve=>finish=resolve):{bytes:encode('B')});
   const old=h.select('Old.zip');await new Promise(resolve=>setImmediate(resolve));await h.select('New.zip');
-  finish({bytes:new Uint8Array([65]),name:'Old.md'});await old;assert.equal(h.nodes.save.download,'chat.md');assert.equal(await h.blobs[0].text(),'B');
+  finish({bytes:encode('A')});await old;h.click();assert.equal(await h.blobs[0].text(),'B');
 });
-test('errors hide stale download and are rendered as plain text',async()=>{
-  const h=harness(async()=>{throw new Error('ZIP inválido.');});await h.select();
-  assert.equal(h.nodes.save.hidden,true);assert.equal(h.nodes.status.textContent,'ZIP inválido.');
+test('four choices download neutral chat.md and transform only requested metadata',async()=>{
+  const title='# Exportação de conversas do WhatsApp: ', date='Data de exportação: October 6, 2026 at 2:05 PM\r\n';
+  const one='Encontro dia 15/10 às 10:00', two='Resposta\r\n> _Você: citação_\r\nData de exportação: texto da mensagem\r\n';
+  const build=(names,dates)=>`\ufeff${title}${names?'Chat':'+00 0000'}\r\n${dates?'':date}\r\n${dates?'':'[7:05 AM] '}**${names?'Eu':'Você'}:** ${one}\r\n${dates?'':'[07:06:59] '}**${names?'Pessoa 1':'Amiga'}:** ${names?two.replace('_Você:','_Eu:'):two}`;
+  const original=encode(build(false,false)),h=harness(async()=>({bytes:original}));
+  await h.select('+00 0000.zip');for(const id of Object.keys(modes))h.click(id);
+  assert.deepEqual(h.downloads.map(d=>d.name),Array(4).fill('chat.md'));
+  for(const [i,bytes] of [original,encode(build(true,false)),encode(build(true,true)),encode(build(false,true))].entries()){
+    assert.deepEqual(new Uint8Array(await h.blobs[i].arrayBuffer()),bytes);
+  }
+  assert.deepEqual(h.revoked,['blob:synthetic-1','blob:synthetic-2','blob:synthetic-3']);
 });
-test('download contains pseudonyms and no group name in its filename',async()=>{
-  const h=harness(async()=>({bytes:new TextEncoder().encode('# Exportação de conversas do WhatsApp: Equipe Exemplo\n[10:09 AM] **Ana:** Olá\n> _Ana: citação'),name:'Equipe Exemplo.md'}));
-  await h.select('Equipe Exemplo.zip');assert.equal(h.nodes.save.download,'chat.md');
-  assert.equal(await h.blobs[0].text(),'# Exportação de conversas do WhatsApp: Chat\n[10:09 AM] Olá\n> _citação');
-  assert.match(h.nodes.status.textContent,/Revise/);
+test('errors hide stale actions and invalid UTF-8 is refused',async()=>{
+  const h=harness(async(_buffer,name)=>{if(name==='Bad.zip')throw new Error('ZIP inválido.');return {bytes:name==='UTF.zip'?new Uint8Array([0xff]):encode('B')};});
+  await h.select();await h.select('Bad.zip');assert.equal(h.nodes['zip-actions'].hidden,true);assert.equal(h.nodes['zip-status'].textContent,'ZIP inválido.');
+  await h.select('UTF.zip');assert.equal(h.nodes['zip-actions'].hidden,true);assert.match(h.nodes['zip-status'].textContent,/UTF-8/);h.click();assert.equal(h.blobs.length,0);
 });
-test('direct chat uses neutral filename rather than ZIP phone and recognizes native self',async()=>{
-  const h=harness(async()=>({bytes:new TextEncoder().encode('# Exportação de conversas do WhatsApp: +00 0000\n[7:05 AM] **Você:** Exemplo\n[7:06 AM] **Amiga:** Resposta'),name:'+00 0000.md'}));
-  await h.select('+00 0000.zip');assert.equal(h.nodes.save.download,'chat.md');
-  assert.equal(await h.blobs[0].text(),'# Exportação de conversas do WhatsApp: Chat\n[7:05 AM] **Eu:** Exemplo\n[7:06 AM] **Pessoa 1:** Resposta');
-});
-test('invalid UTF-8 is refused rather than silently corrupting text',async()=>{
-  const h=harness(async()=>({bytes:new Uint8Array([0xff]),name:'Synthetic.md'}));await h.select();
-  assert.equal(h.nodes.save.hidden,true);assert.match(h.nodes.status.textContent,/UTF-8/);assert.equal(h.blobs.length,0);
-});
-test('manifest exposes popup with clipboard but no downloads or filesystem permission',()=>{
-  const manifest=JSON.parse(fs.readFileSync(path.join(__dirname,'../manifest.json'),'utf8'));
+test('panel labels match clipboard actions and no permissions were added',()=>{
+  const html=fs.readFileSync(path.join(root,'zip-panel.html'),'utf8'),menu=fs.readFileSync(path.join(root,'copy-menu.js'),'utf8');
+  for(const [id,label] of Object.entries(modes)){
+    assert.ok(html.includes(`id="${id}"`)&&html.includes(`>${label}<`));if(id!=='extract-only')assert.ok(menu.includes(`'${label}'`));
+  }
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
   assert.equal(manifest.action.default_popup,'export-popup.html');assert.deepEqual(manifest.permissions,['storage','clipboardRead','clipboardWrite','offscreen']);
 });

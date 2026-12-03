@@ -56,9 +56,9 @@ test('side Ajustar cópia control is idempotent, does not change mode and opens 
   const css=fs.readFileSync(path.join(__dirname,'../focus.css'),'utf8');assert.match(css,/html\.mwf-native-transient-open #mirror-whatsapp-focus-clipboard/);
   const controls=extract('ensureControls');assert.match(controls,/ensureClipboardButton\(\)/);
 });
-test('unified panel keeps ZIP and clipboard previews/status independent',async()=>{
-  const ids=['original','result','remove-timestamps','read','replace','status','close','archive','save','zip-status'];
-  const nodes=Object.fromEntries(ids.map(id=>[id,{value:'',checked:false,disabled:id==='replace',hidden:id==='save',
+test('ZIP and clipboard panels keep their previews/status independent',async()=>{
+  const ids=['original','result','remove-timestamps','read','replace','status','close','archive','zip-status','zip-actions','extract-only','replace-names','replace-names-and-dates','remove-dates'];
+  const nodes=Object.fromEntries(ids.map(id=>[id,{value:'',checked:false,disabled:id==='replace',hidden:id==='zip-actions',
     addEventListener(type,fn){this[type]=fn;},removeAttribute(key){delete this[key];}}]));
   const context=vm.createContext({document:{getElementById:id=>nodes[id],hasFocus:()=>false},
     window:{addEventListener(){},close(){}},Blob,TextDecoder,URL:{createObjectURL:()=> 'blob:synthetic',revokeObjectURL(){}},
@@ -70,7 +70,7 @@ test('unified panel keeps ZIP and clipboard previews/status independent',async()
   await nodes.read.click();const before=nodes.status.textContent;
   nodes.archive.files=[{size:1,name:'Example.zip',arrayBuffer:async()=>new ArrayBuffer(1)}];await nodes.archive.change();
   assert.equal(nodes.result.value,'[12:00, 1/2/2026] Trecho');assert.equal(nodes.status.textContent,before);
-  assert.equal(nodes.save.download,'chat.md');assert.match(nodes['zip-status'].textContent,/pronto/);
+  assert.equal(nodes['zip-actions'].hidden,false);assert.match(nodes['zip-status'].textContent,/pronto/);
   const html=fs.readFileSync(path.join(root,'zip-panel.html'),'utf8');
   assert.match(html,/ZIP exportado/);assert.match(html,/src="zip-markdown.js"/);assert.doesNotMatch(html,/src="clipboard-panel.js"/);
   const review=fs.readFileSync(path.join(root,'clipboard-panel.html'),'utf8');assert.match(review,/review-toolbar/);assert.doesNotMatch(review,/id="archive"/);

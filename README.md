@@ -215,16 +215,17 @@ O popup legado foi removido; a ação rápida pelo menu lateral é o acesso prin
 1. Recarregue a extensão em `chrome://extensions` após esta atualização.
 2. Na barra lateral do WhatsApp, clique em **Ajustar cópia → ZIP → Markdown…**.
 3. Selecione o ZIP exportado em Downloads.
-4. Clique em **Salvar Markdown**. O resultado é **`chat.md`**, sem nome ou telefone do ZIP no arquivo.
+4. Escolha **Só extrair o .md**, **Trocar nomes**, **Trocar nomes e tirar datas** ou **Tirar datas**. O download começa com um clique, sempre com o nome **`chat.md`**.
 
-O título `Exportação de conversas do WhatsApp: …` vira `…: Chat`. O rótulo nativo **Você** vira **Eu**, inclusive em citações, sem consumir um número de Pessoa. Autores no formato
+**Só extrair** preserva os bytes do Markdown. **Tirar datas** remove a data da exportação e os horários reconhecidos nos cabeçalhos das mensagens, sem mexer em datas escritas no texto.
+
+Ao trocar nomes, o título `Exportação de conversas do WhatsApp: …` vira `…: Chat`. O rótulo nativo **Você** vira **Eu**, inclusive em citações, sem consumir um número de Pessoa. Autores no formato
 `[10:09 AM] **Nome:**` e citações `> _Nome:` recebem **Pessoa 1, Pessoa 2…**, com o
 mesmo número para o mesmo rótulo. A numeração recomeça em cada export; rótulos
 realmente distintos não são unificados como se fossem a mesma pessoa.
 
-**Não é anonimização completa:** nomes citados no corpo, telefones, links, anexos,
-datas e outras pistas permanecem. Revise antes de compartilhar. Somente esses
-rótulos são alterados; o restante do texto/formatação é preservado. Markdown deve
+**Não é anonimização completa:** nomes e datas no corpo, telefones, links, anexos
+e outras pistas permanecem. Revise antes de compartilhar. Markdown deve
 estar em UTF-8 válido. Não há leitura do chat aberto. O ZIP original **não é apagado**. O download usa a configuração normal do
 Chrome; confira a pasta ou escolha de destino. Fechar o popup descarta o resultado
 em memória; selecione novamente se necessário. A extração de ZIP não usa as permissões de clipboard; elas são usadas apenas na ação explícita de ajuste de trecho copiado.
